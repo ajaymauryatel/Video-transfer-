@@ -1,6 +1,7 @@
 import os
 import json
 import asyncio
+from aiohttp import web
 from telethon import TelegramClient
 from telethon.sessions import StringSession
 from telethon.tl.types import DocumentAttributeVideo
@@ -11,10 +12,10 @@ API_HASH = os.environ["API_HASH"]
 SESSION_STRING = os.environ["SESSION_STRING"]
 SOURCES = [s.strip() for s in os.environ["SOURCE_CHATS"].split(",") if s.strip()]
 DESTINATION = os.environ["DEST_CHAT"].strip()
+PORT = int(os.environ.get("PORT", "10000"))
 
 DONE_FILE = "done.json"
-
-client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
+STATUS = {"sent": 0, "state": "starting"}
 
 
 def load_done():
@@ -48,7 +49,7 @@ def is_video(msg):
     return False
 
 
-async def transfer(source_name, source, dest, done):
+async def transfer(client, source_name, source, dest, done):
     count = 0
     async for msg in client.iter_messages(source, reverse=True):
         if not is_video(msg):
@@ -64,6 +65,7 @@ async def transfer(source_name, source, dest, done):
                 done.add(key)
                 save_done(done)
                 count += 1
+                STATUS["sent"] += 1
                 print(f"{source_name}: {count} videos sent", flush=True)
                 await asyncio.sleep(3)
                 break
@@ -77,10 +79,12 @@ async def transfer(source_name, source, dest, done):
     print(f"Done with {source_name}, total {count}", flush=True)
 
 
-async def main():
+async def worker():
+    client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
     await client.start()
     dest = await client.get_entity(parse(DESTINATION))
     done = load_done()
+    STATUS["state"] = "running"
 
     for src in SOURCES:
         try:
@@ -88,12 +92,29 @@ async def main():
         except Exception as e:
             print(f"Cannot open {src}: {e}", flush=True)
             continue
-        await transfer(src, source, dest, done)
+        await transfer(client, src, source, dest, done)
 
+    STATUS["state"] = "finished"
     print("All transfers finished. You can suspend this service now.", flush=True)
+
+
+async def handle(request):
+    return web.Response(text=f"State: {STATUS['state']}, videos sent: {STATUS['sent']}")
+
+
+async def main():
+    app = web.Application()
+    app.router.add_get("/", handle)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", PORT)
+    await site.start()
+    print(f"Web server running on port {PORT}", flush=True)
+
+    asyncio.create_task(worker())
     while True:
         await asyncio.sleep(3600)
 
 
-with client:
-    client.loop.run_until_complete(main())
+if __name__ == "__main__":
+    asyncio.run(main())
