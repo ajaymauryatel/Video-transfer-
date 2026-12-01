@@ -22,8 +22,8 @@ SOURCES = [
 DESTINATION = os.environ["DEST_CHAT"].strip()
 PORT = int(os.environ.get("PORT", "10000"))
 
-BATCH_SIZE = 25
-BATCH_DELAY_SECONDS = 1.5
+BATCH_SIZE = 20
+BATCH_DELAY_SECONDS = 2
 DONE_FILE = os.environ.get("DONE_FILE", "done.json")
 
 STATUS = {
